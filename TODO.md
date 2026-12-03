@@ -7,7 +7,6 @@
 - [ ] Create the amazonka `Env` once per invocation instead of once per AWS call
       (`Helper.newAwsEnv` is the single place that creates it).
 - [ ] CI (GitHub Actions): build in the container and run `./test.sh` on every push.
-- [ ] Use the cached cabal volumes from `test.sh` in `build.sh` / the README build commands too.
 
 ## Upgrade GHC (blocked)
 

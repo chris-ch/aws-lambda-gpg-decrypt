@@ -172,26 +172,24 @@ podman build \
 ### 2. Compile the Lambda
 
 ```shell
-podman run -it --user $(id -u):$(id -g) -v ./project:/home/$(whoami)/workspace:U --rm \
-    --entrypoint bash haskell-build-lambda -i -c "/home/$(whoami)/workspace/build.sh"
+./build-lambda.sh
 ```
 
-[`build.sh`](project/build.sh) runs `cabal update` and `cabal build all`. Because the container
-is started with `--rm`, the cabal package store is thrown away after each run, so every build
-recompiles all dependencies. Drop `--rm` (and reuse the container) to keep them cached.
+[`build-lambda.sh`](build-lambda.sh) runs [`project/build.sh`](project/build.sh)
+(`cabal update` and `cabal build all`) in the build container, then copies the Lambda
+executable to `./bootstrap`. Cabal's package cache and store are kept in two named podman
+volumes (`gpg-decrypt-cabal-cache`, `gpg-decrypt-cabal-state`), shared with `test.sh`, so only
+the first build compiles all dependencies. Remove them with `podman volume rm` to start from scratch.
 
-For an interactive shell in the build environment:
+For an interactive shell in the build environment, with the same cache:
 
 ```shell
-podman run -it --user $(id -u):$(id -g) -v ./project:/home/$(whoami)/workspace:U --rm \
-    --entrypoint bash haskell-build-lambda
+./build-lambda.sh --shell
 ```
 
 ### 3. Build the deployment image
 
 ```shell
-BOOTSTRAP_PATH=$(find project/dist-newstyle -type f -executable -name gpg-decrypt-app)
-cp "$BOOTSTRAP_PATH" ./bootstrap
 podman build --file Dockerfile.deploy --tag aws-gpg-lambda .
 ```
 
@@ -215,7 +213,7 @@ repository root:
 also starts [moto](https://github.com/getmoto/moto), an open-source AWS emulator, in a
 container on a private podman network, and removes it afterwards. Cabal's package cache and
 store are kept in two named podman volumes (`gpg-decrypt-cabal-cache`, `gpg-decrypt-cabal-state`),
-so only the first run compiles all dependencies. Remove them with `podman volume rm` to start from scratch.
+shared with `build-lambda.sh`.
 
 ### Unit tests (`gpg-decrypt-unit`)
 
