@@ -1,0 +1,4 @@
+# Keep build output and git history out of the image build context (read by Docker and podman).
+# Note: Dockerfile.deploy needs ./bootstrap, so it must not be listed here.
+**/dist-newstyle
+.git

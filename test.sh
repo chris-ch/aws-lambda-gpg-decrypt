@@ -18,8 +18,9 @@ moto=gpg-decrypt-moto
 home="/home/$(whoami)"
 
 args=(
-    --rm --user "$(id -u):$(id -g)"
-    -v ./project:"$home/workspace":U
+    # keep-id: you are the same user inside the container, so files keep your ownership on the host
+    --rm --userns=keep-id --user "$(id -u):$(id -g)"
+    -v ./project:"$home/workspace"
     -v gpg-decrypt-cabal-cache:"$home/.cache/cabal":U
     -v gpg-decrypt-cabal-state:"$home/.local/state/cabal":U
 )

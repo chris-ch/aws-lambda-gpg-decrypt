@@ -45,11 +45,10 @@ RUN /usr/sbin/groupadd --gid ${GID} ${USER_NAME} \
     && chmod 0440 /etc/sudoers.d/${USER_NAME}
 
 # curl-minimal is too restrictive for data integration
-RUN  \
-    dnf install --assumeyes libssh libpsl libbrotli \
-    && dnf download curl libcurl \
-    && rpm -Uvh --nodeps --replacefiles "*curl*$( uname -i ).rpm" \
-    && dnf remove --assumeyes libcurl-minimal curl-minimal \
+# (swapping packages with dnf resolves dependencies; installing over them with `rpm --nodeps`
+# broke dnf itself once newer curl versions needed libnghttp3)
+RUN dnf swap --assumeyes libcurl-minimal libcurl-full \
+    && dnf swap --assumeyes curl-minimal curl-full \
     && dnf install --assumeyes libcurl-devel
 
 RUN wget https://github.com/ryanoasis/nerd-fonts/releases/download/v3.3.0/DejaVuSansMono.zip && \
