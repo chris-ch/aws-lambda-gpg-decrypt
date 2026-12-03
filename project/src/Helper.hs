@@ -1,4 +1,4 @@
-module Helper (toCamel, toSnake, today, formatDate, writeToS3, loadFromS3, loadContentFromS3, parseS3Uri) where
+module Helper (toCamel, toSnake, today, formatDate, writeToS3, loadFromS3, loadContentFromS3, loadSecretString, parseS3Uri) where
 
 import qualified Data.Functor as F
 import qualified Data.Text as T
@@ -21,6 +21,7 @@ import qualified Control.Monad.Trans.Resource as MTR
 import Control.Monad.Trans.Resource (ResourceT)
 import qualified Data.ByteString as BS
 import Amazonka.S3.Lens (putObject_contentEncoding)
+import qualified Amazonka.SecretsManager.GetSecretValue as SM
 
 toCamel :: String -> String
 toCamel "" = ""
@@ -70,6 +71,14 @@ loadContentFromS3 bucket filename = MTR.runResourceT $ do
     body = CL.view getObjectResponse_body response :: AWS.ResponseBody
   content <- AWS.sinkBody body CB.sinkLbs
   return $ BSC.toStrict content
+
+-- | Fetches the string value of a secret stored in AWS Secrets Manager
+-- (secret name or ARN). Returns Nothing when the secret has no string value.
+loadSecretString :: T.Text -> IO (Maybe T.Text)
+loadSecretString secretId = do
+  env <- AWS.newEnv AWS.discover
+  response <- AWS.runResourceT $ AWS.send env (SM.newGetSecretValue secretId)
+  return $ CL.view SM.getSecretValueResponse_secretString response
 
 parseS3Uri :: T.Text -> Maybe (T.Text, T.Text)
 parseS3Uri uri =

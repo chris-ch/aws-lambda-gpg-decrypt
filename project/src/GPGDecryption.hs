@@ -1,7 +1,8 @@
 {-# OPTIONS_GHC -Wno-unrecognised-pragmas #-}
 {-# HLINT ignore "Redundant bracket" #-}
 module GPGDecryption (
-    handleDecrypt, DecryptionRequest(..), decryptGPG, processRecord
+    handleDecrypt, DecryptionRequest(..), GpgKeySecret(..), decryptGPG, processRecord,
+    loadGpgKeySecret, gpgKeySecretIdEnvVar
 ) where
 
 import qualified Data.Text as T
@@ -22,8 +23,9 @@ import qualified Data.Text.Encoding as T
 import Data.Aeson (Options(fieldLabelModifier))
 
 import System.Directory (makeAbsolute)
+import System.Environment (lookupEnv)
 
-import qualified Helper (loadContentFromS3, writeToS3, parseS3Uri)
+import qualified Helper (loadContentFromS3, writeToS3, parseS3Uri, loadSecretString)
 
 import GPGme (setPassphraseCallback, withCtx, Ctx, Encrypted, Protocol (OpenPGP), importKeyFromFile, decrypt)
 
@@ -34,8 +36,6 @@ instance A.ToJSON DecryptionResponse
 
 data DecryptionRequest = DecryptionRequest
     { s3InputPath  :: T.Text
-    , s3GpgKeyPath :: T.Text
-    , passphrase   :: T.Text
     , s3OutputPath :: T.Text
     } deriving (Show, Generic)
 
@@ -47,6 +47,38 @@ instance A.FromJSON DecryptionRequest where
 
 instance A.ToJSON DecryptionRequest where
     toJSON = A.genericToJSON A.defaultOptions { fieldLabelModifier = camelToSnake }
+
+-- | Private key material stored in AWS Secrets Manager, as a JSON secret string:
+--
+-- > {"private_key": "-----BEGIN PGP PRIVATE KEY BLOCK-----\n...", "passphrase": "..."}
+data GpgKeySecret = GpgKeySecret
+    { privateKey    :: T.Text
+    , keyPassphrase :: T.Text
+    }
+
+-- Deliberately hides the key material so it never ends up in logs.
+instance Show GpgKeySecret where
+    show _ = "GpgKeySecret <redacted>"
+
+instance A.FromJSON GpgKeySecret where
+    parseJSON = A.withObject "GpgKeySecret" $ \o ->
+        GpgKeySecret <$> o A..: "private_key" <*> o A..: "passphrase"
+
+-- | Name of the environment variable holding the Secrets Manager secret id (name or ARN).
+gpgKeySecretIdEnvVar :: String
+gpgKeySecretIdEnvVar = "GPG_KEY_SECRET_ID"
+
+-- | Loads the GPG private key and its passphrase from AWS Secrets Manager.
+loadGpgKeySecret :: T.Text -> IO GpgKeySecret
+loadGpgKeySecret secretId = do
+    mbSecretString <- Helper.loadSecretString secretId
+    case mbSecretString of
+        Nothing -> die $ "secret " <> show secretId <> " has no string value"
+        Just secretString ->
+            case A.eitherDecodeStrict (T.encodeUtf8 secretString) of
+                -- the parse error may quote secret content: do not include it
+                Left _ -> die $ "secret " <> show secretId <> " is not a JSON object with \"private_key\" and \"passphrase\" fields"
+                Right secret -> return secret
 
 withPassphraseCb :: Ctx -> String -> IO ()
 withPassphraseCb ctx passphrase = do
@@ -85,25 +117,17 @@ decryptGPG passphrase keyFileData encryptedData= do
                 Left err -> die $ "decryption failed: " ++ show err
                 Right decrypted -> return decrypted
 
-processRecord :: DecryptionRequest -> IO DecryptionResponse
-processRecord request =  do
+processRecord :: GpgKeySecret -> DecryptionRequest -> IO DecryptionResponse
+processRecord keySecret request =  do
         loggerSet <- LOG.newStderrLoggerSet LOG.defaultBufSize
         let
             mbInputPath = Helper.parseS3Uri $ s3InputPath request
-            mbKeyPath = Helper.parseS3Uri $ s3GpgKeyPath request
             mbOutputPath = Helper.parseS3Uri $ s3OutputPath request
-        case (mbInputPath, mbKeyPath, mbOutputPath) of
-            (Just (inputBucket, inputPath),
-                Just (keyBucket, keyPath),
-                Just (outputBucket, outputPath)
-                ) -> do
-                let
-                    ppKey = passphrase request
+        case (mbInputPath, mbOutputPath) of
+            (Just (inputBucket, inputPath), Just (outputBucket, outputPath)) -> do
                 logMessage loggerSet $ T.pack "loading encrypted object: " <> T.pack (show inputPath) <> " from bucket " <> T.pack (show inputBucket)
                 encrypted <- Helper.loadContentFromS3 inputBucket inputPath
-                logMessage loggerSet $ T.pack "loading private key: " <> T.pack (show keyPath) <> " from bucket " <> T.pack (show keyBucket)
-                pKey <- Helper.loadContentFromS3 keyBucket keyPath
-                decrypted <- decryptGPG ppKey pKey encrypted
+                decrypted <- decryptGPG (keyPassphrase keySecret) (T.encodeUtf8 $ privateKey keySecret) encrypted
                 logMessage loggerSet $ T.pack "saving decrypted object: " <> T.pack (show outputPath)
                 Helper.writeToS3 outputBucket outputPath decrypted "application/octet-stream"
                 return $ DecryptionComplete $ "decryption saved to " <> outputBucket <> " as object " <> outputPath
@@ -117,6 +141,11 @@ handleDecrypt sqsEvent = do
     -- First parse the outer structure
     case A.fromJSON sqsEvent of
         A.Success (AWSEvent.RecordSet records) -> do
+            mbSecretId <- lookupEnv gpgKeySecretIdEnvVar
+            secretId <- maybe (die $ "environment variable " <> gpgKeySecretIdEnvVar <> " is not set") (return . T.pack) mbSecretId
+            logMessage loggerSet $ "loading private key from Secrets Manager: " <> secretId
+            keySecret <- loadGpgKeySecret secretId
+
             -- For each record, parse the body field which contains JSON string
             forM records $ \record -> do
                 let
@@ -124,7 +153,7 @@ handleDecrypt sqsEvent = do
                     mbRequest = A.decode encodedRequest
                 case mbRequest of
                     Nothing -> die $ "failed to parse json: " <> show encodedRequest
-                    Just req ->  processRecord req
+                    Just req -> processRecord keySecret req
 
         A.Error err -> do
             logMessage loggerSet $ "failed to parse input event: " <> T.pack err

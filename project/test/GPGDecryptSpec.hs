@@ -8,19 +8,17 @@ import System.Environment (getEnv)
 import System.FilePath ((</>))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import GPGDecryption
-    ( decryptGPG, processRecord, DecryptionRequest(..) )
+    ( decryptGPG, processRecord, DecryptionRequest(..), GpgKeySecret(..)
+    , loadGpgKeySecret, gpgKeySecretIdEnvVar )
 import Helper ( loadContentFromS3 )
 
 spec :: Spec
 spec = do
   describe "GPG Decryption" $ do
-    it "loads a private key from S3" $ do
-        let
-            keyFile = "resources" </> "test" </> "private-ibrokers-reporting.gpg"
-
-        refKeyFileData <- BS.readFile keyFile
-        content <- loadContentFromS3 "unit-tests-underline1-cascade6" "private-ibrokers-reporting.pgp"
-        content `shouldBe` refKeyFileData
+    it "loads the private key from Secrets Manager" $ do
+        secretId <- getEnv gpgKeySecretIdEnvVar
+        keySecret <- loadGpgKeySecret (T.pack secretId)
+        T.isInfixOf "BEGIN PGP PRIVATE KEY BLOCK" (privateKey keySecret) `shouldBe` True
 
     it "loads an encrypted file from S3" $ do
         let
@@ -45,14 +43,12 @@ spec = do
 
     it "processes a record" $ do
 
-      pp <- getEnv "IB_PGP_PASS_KEY"
+      secretId <- getEnv gpgKeySecretIdEnvVar
+      keySecret <- loadGpgKeySecret (T.pack secretId)
       let request = DecryptionRequest
               { s3InputPath  = "s3://unit-tests-underline1-cascade6/ibrokers-positions-encrypted/F929289.Risk_Reporting_Export.20250205.20250205.xml.pgp"
-              , s3GpgKeyPath = "s3://unit-tests-underline1-cascade6/private-ibrokers-reporting.pgp"
-              , passphrase   = T.pack pp
               , s3OutputPath = "s3://unit-tests-underline1-cascade6/ibrokers-positions-decrypted/F929289.Risk_Reporting_Export.20250205.20250205.xml"
         }
 
-      result <- processRecord request
+      result <- processRecord keySecret request
       show result `shouldBe` "DecryptionComplete \"decryption saved to unit-tests-underline1-cascade6 as object ibrokers-positions-decrypted/F929289.Risk_Reporting_Export.20250205.20250205.xml\""
-

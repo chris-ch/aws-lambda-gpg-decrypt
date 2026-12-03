@@ -29,6 +29,7 @@ common sharedconfig
     , aeson
     , amazonka
     , amazonka-s3
+    , amazonka-secretsmanager
     , fast-logger
     , email-validate
     , data-default
