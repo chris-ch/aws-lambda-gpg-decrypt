@@ -11,6 +11,11 @@
 - `s3://` paths with an empty bucket or key (`s3://bucket/`, `s3:///key`) are now rejected.
 - `AWS_ENDPOINT_URL`, when set, redirects all AWS calls (used by the tests to target the moto emulator).
 
+### Removed
+
+- Unused dependencies (`email-validate`, `generic-lens`, `data-default`, `transformers`,
+  `directory`, `wai-handler-hal`) and unused helpers (`toCamel`, `toSnake`, `today`, `formatDate`).
+
 ### Tests
 
 - New unit test suite (`gpg-decrypt-unit`) that needs no AWS, with a throw-away test key.

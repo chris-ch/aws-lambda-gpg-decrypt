@@ -1,56 +1,29 @@
-module Helper (toCamel, toSnake, today, formatDate, writeToS3, loadFromS3, loadContentFromS3, loadSecretString, parseS3Uri, newAwsEnv, parseEndpointUrl) where
+module Helper (
+    newAwsEnv, parseEndpointUrl,
+    writeToS3, loadFromS3, loadContentFromS3, loadSecretString,
+    parseS3Uri
+) where
 
-import qualified Data.Functor as F
 import qualified Data.Text as T
-
-import GHC.Unicode ( toUpper, isUpper )
-import Data.List (foldl')
-import Data.Char (toLower)
-import Data.Time.Clock ( getCurrentTime, UTCTime (utctDay) )
-import Data.Time.Calendar ( toGregorian )
-import Text.Printf (printf)
-import Amazonka.S3.PutObject (putObject_contentType)
-import Amazonka.S3.GetObject (getObjectResponse_body)
-
+import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as BSC
-import qualified Amazonka as AWS
-import qualified Amazonka.S3 as S3
+import Data.List (stripPrefix)
+import Text.Read (readMaybe)
+import System.Environment (lookupEnv)
+import Control.Monad.IO.Class (liftIO)
+
 import qualified Control.Lens as CL
-import qualified Data.Conduit.Binary as CB
 import qualified Control.Monad.Trans.Resource as MTR
 import Control.Monad.Trans.Resource (ResourceT)
-import qualified Data.ByteString as BS
+import qualified Data.Conduit.Binary as CB
+
+import qualified Amazonka as AWS
+import qualified Amazonka.Types as AWST
+import qualified Amazonka.S3 as S3
+import Amazonka.S3.GetObject (getObjectResponse_body)
+import Amazonka.S3.PutObject (putObject_contentType)
 import Amazonka.S3.Lens (putObject_contentEncoding)
 import qualified Amazonka.SecretsManager.GetSecretValue as SM
-import qualified Amazonka.Types as AWST
-import Control.Monad.IO.Class (liftIO)
-import Data.List (stripPrefix)
-import System.Environment (lookupEnv)
-import Text.Read (readMaybe)
-
-toCamel :: String -> String
-toCamel "" = ""
-toCamel word = foldl' camelize [head word] $ zip (init word) (tail word)
-    where
-        camelize :: String -> (Char, Char) -> String
-        camelize acc (prev, cur) = case (prev, cur) of
-            ('_', _) -> acc ++ [toUpper cur]
-            (_, '_') -> acc
-            _ -> acc ++ [cur]
-
-toSnake :: String -> String
-toSnake "" = ""
-toSnake word = foldl' snakize [] word
-    where
-        snakize :: String -> Char -> String
-        snakize acc cur = if isUpper cur then acc ++ ['_'] ++ [toLower cur] else acc ++ [cur]
-
-today :: IO (Integer, Int, Int) -- :: (year, month, day)
-today = getCurrentTime F.<&> (toGregorian . utctDay)
-
--- Function to format a tuple (year, month, day) as Text
-formatDate :: String -> (Integer, Int, Int) -> String
-formatDate sep (year, month, day) = show year ++ sep ++ printf "%02d" month ++ sep ++ printf "%02d" day
 
 -- | Creates the amazonka environment (credentials and region from the usual AWS sources).
 --

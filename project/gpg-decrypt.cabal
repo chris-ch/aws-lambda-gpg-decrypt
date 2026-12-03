@@ -32,18 +32,12 @@ common sharedconfig
     , amazonka-s3
     , amazonka-secretsmanager
     , fast-logger
-    , email-validate
-    , data-default
     , filepath
-    , transformers
-    , time
     , bytestring
     , hal
     , text
     , temporary
-    , directory
     , optparse-applicative
-    , generic-lens
     , conduit-extra
     , resourcet
     , lens
@@ -83,9 +77,7 @@ executable gpg-decrypt-app
   main-is:          Main.hs
   hs-source-dirs:   .
   default-language: GHC2021
-  build-depends:
-    , gpg-decrypt
-    , wai-handler-hal  >=0.4.0 && <0.5
+  build-depends:    gpg-decrypt
 
 executable gpg-decrypt-local
   import:           sharedconfig
@@ -118,4 +110,5 @@ test-suite gpg-decrypt-integration
   other-modules:    AWSSpec
   hs-source-dirs:   test/integration
   build-depends:    hspec,
+                    time,
                     gpg-decrypt

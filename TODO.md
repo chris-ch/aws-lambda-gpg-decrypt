@@ -4,10 +4,10 @@ Planned improvements, in suggested order.
 
 ## 1. Cleanup
 
-- [ ] Remove unused dependencies from `gpg-decrypt.cabal`: `email-validate`, `generic-lens`,
-      `data-default`, `transformers`, and `wai-handler-hal` (on `gpg-decrypt-app`).
-- [ ] Remove unused helpers in `src/Helper.hs`: `toCamel`, `toSnake`, `today`, `formatDate`
-      (and then the `time` dependency if nothing else uses it).
+- [x] Remove unused dependencies from `gpg-decrypt.cabal`: `email-validate`, `generic-lens`,
+      `data-default`, `transformers`, `directory`, and `wai-handler-hal` (on `gpg-decrypt-app`).
+- [x] Remove unused helpers in `src/Helper.hs`: `toCamel`, `toSnake`, `today`, `formatDate`
+      (`time` is now only a dependency of the integration tests).
 - [x] Remove the leftover `HLINT` pragma in `src/GPGDecryption.hs`.
 
 ## 2. Tests that don't need AWS
