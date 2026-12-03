@@ -1,8 +1,6 @@
-{-# OPTIONS_GHC -Wno-unrecognised-pragmas #-}
-{-# HLINT ignore "Redundant bracket" #-}
 module GPGDecryption (
-    handleDecrypt, DecryptionRequest(..), GpgKeySecret(..), decryptGPG, processRecord,
-    loadGpgKeySecret, gpgKeySecretIdEnvVar
+    handleDecrypt, DecryptionRequest(..), DecryptionResponse(..), GpgKeySecret(..),
+    decryptGPG, processRecord, loadGpgKeySecret, parseGpgKeySecret, gpgKeySecretIdEnvVar
 ) where
 
 import qualified Data.Text as T
@@ -22,7 +20,6 @@ import System.Exit (die)
 import qualified Data.Text.Encoding as T
 import Data.Aeson (Options(fieldLabelModifier))
 
-import System.Directory (makeAbsolute)
 import System.Environment (lookupEnv)
 
 import qualified Helper (loadContentFromS3, writeToS3, parseS3Uri, loadSecretString)
@@ -31,13 +28,13 @@ import GPGme (setPassphraseCallback, withCtx, Ctx, Encrypted, Protocol (OpenPGP)
 
 
 data DecryptionResponse = DecryptionComplete T.Text | DecryptionError T.Text
-    deriving (Show, Generic)
+    deriving (Show, Eq, Generic)
 instance A.ToJSON DecryptionResponse
 
 data DecryptionRequest = DecryptionRequest
     { s3InputPath  :: T.Text
     , s3OutputPath :: T.Text
-    } deriving (Show, Generic)
+    } deriving (Show, Eq, Generic)
 
 camelToSnake :: String -> String
 camelToSnake = A.camelTo2 '_'
@@ -68,6 +65,14 @@ instance A.FromJSON GpgKeySecret where
 gpgKeySecretIdEnvVar :: String
 gpgKeySecretIdEnvVar = "GPG_KEY_SECRET_ID"
 
+-- | Parses the secret string. The error message never quotes the secret's content.
+parseGpgKeySecret :: T.Text -> Either String GpgKeySecret
+parseGpgKeySecret secretString =
+    case A.eitherDecodeStrict (T.encodeUtf8 secretString) of
+        -- aeson's error may quote secret content: do not pass it on
+        Left _ -> Left "not a JSON object with \"private_key\" and \"passphrase\" fields"
+        Right secret -> Right secret
+
 -- | Loads the GPG private key and its passphrase from AWS Secrets Manager.
 loadGpgKeySecret :: T.Text -> IO GpgKeySecret
 loadGpgKeySecret secretId = do
@@ -75,10 +80,8 @@ loadGpgKeySecret secretId = do
     case mbSecretString of
         Nothing -> die $ "secret " <> show secretId <> " has no string value"
         Just secretString ->
-            case A.eitherDecodeStrict (T.encodeUtf8 secretString) of
-                -- the parse error may quote secret content: do not include it
-                Left _ -> die $ "secret " <> show secretId <> " is not a JSON object with \"private_key\" and \"passphrase\" fields"
-                Right secret -> return secret
+            either (\err -> die $ "secret " <> show secretId <> " is " <> err) return
+                (parseGpgKeySecret secretString)
 
 withPassphraseCb :: Ctx -> String -> IO ()
 withPassphraseCb ctx passphrase = do
@@ -86,8 +89,10 @@ withPassphraseCb ctx passphrase = do
   where
     callback _ _ _ = return (Just passphrase)
 
-decryptGPG :: T.Text -> BS.ByteString -> Encrypted -> IO BS.ByteString
-decryptGPG passphrase keyFileData encryptedData= do
+-- | Decrypts with the given (ASCII-armored or binary) private key and passphrase,
+-- in a throw-away GnuPG home directory.
+decryptGPG :: T.Text -> BS.ByteString -> Encrypted -> IO (Either T.Text BS.ByteString)
+decryptGPG passphrase keyFileData encryptedData = do
       loggerSet <- LOG.newStderrLoggerSet LOG.defaultBufSize
 
       withSystemTempDirectory "gpg-temp-homedir" $ \tempDir -> do
@@ -95,27 +100,19 @@ decryptGPG passphrase keyFileData encryptedData= do
             privateKeyPath = tempDir </> "private.key"
 
         BS.writeFile privateKeyPath keyFileData
-        logMessage loggerSet $ "private key locally saved under: " <> T.pack privateKeyPath
         withCtx tempDir "C" OpenPGP $ \ctx -> do
             withPassphraseCb ctx (T.unpack passphrase)
 
-            -- Import the private key
-            mbImportResult <- importKeyFromFile ctx privateKeyPath
-
-            case mbImportResult of
-                Nothing -> return ()
-                Just impResult -> do
-                    keyFileAbsPath <- makeAbsolute privateKeyPath
-                    die $ "failed to import key from \"" <> keyFileAbsPath <> "\" (" <> show impResult <> ")"
-
-            logMessage loggerSet "private key imported"
-
-            -- Decrypt the data
-            withPassphraseCb ctx (T.unpack passphrase)
-            result <- decrypt ctx encryptedData
-            case result of
-                Left err -> die $ "decryption failed: " ++ show err
-                Right decrypted -> return decrypted
+            mbImportError <- importKeyFromFile ctx privateKeyPath
+            case mbImportError of
+                Just importError ->
+                    return $ Left $ "failed to import private key (" <> T.pack (show importError) <> ")"
+                Nothing -> do
+                    logMessage loggerSet "private key imported"
+                    result <- decrypt ctx encryptedData
+                    return $ case result of
+                        Left err -> Left $ "decryption failed: " <> T.pack (show err)
+                        Right decrypted -> Right decrypted
 
 processRecord :: GpgKeySecret -> DecryptionRequest -> IO DecryptionResponse
 processRecord keySecret request =  do
@@ -127,7 +124,8 @@ processRecord keySecret request =  do
             (Just (inputBucket, inputPath), Just (outputBucket, outputPath)) -> do
                 logMessage loggerSet $ T.pack "loading encrypted object: " <> T.pack (show inputPath) <> " from bucket " <> T.pack (show inputBucket)
                 encrypted <- Helper.loadContentFromS3 inputBucket inputPath
-                decrypted <- decryptGPG (keyPassphrase keySecret) (T.encodeUtf8 $ privateKey keySecret) encrypted
+                decryptResult <- decryptGPG (keyPassphrase keySecret) (T.encodeUtf8 $ privateKey keySecret) encrypted
+                decrypted <- either (die . T.unpack) return decryptResult
                 logMessage loggerSet $ T.pack "saving decrypted object: " <> T.pack (show outputPath)
                 Helper.writeToS3 outputBucket outputPath decrypted "application/octet-stream"
                 return $ DecryptionComplete $ "decryption saved to " <> outputBucket <> " as object " <> outputPath
