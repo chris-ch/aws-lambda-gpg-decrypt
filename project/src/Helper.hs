@@ -7,6 +7,7 @@ module Helper (
 import qualified Data.Text as T
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as BSC
+import Data.Char (isDigit)
 import Data.List (stripPrefix)
 import Text.Read (readMaybe)
 import System.Environment (lookupEnv)
@@ -44,6 +45,7 @@ newAwsEnv = do
           env
 
 -- | Parses @http(s)://host[:port][/...]@ into (use HTTPS, host, port).
+-- The host must be a name or IPv4 address; the port must be in 1..65535.
 parseEndpointUrl :: String -> Maybe (Bool, BSC.ByteString, Int)
 parseEndpointUrl url = do
   (secure, rest) <- case (stripPrefix "https://" url, stripPrefix "http://" url) of
@@ -53,9 +55,12 @@ parseEndpointUrl url = do
   let (host, portPart) = break (== ':') (takeWhile (/= '/') rest)
   port <- case portPart of
     "" -> Just (if secure then 443 else 80)
-    ':' : digits -> readMaybe digits
+    ':' : digits | not (null digits), length digits <= 5, all isDigit digits -> readMaybe digits
     _ -> Nothing
-  if null host then Nothing else Just (secure, BSC.pack host, port)
+  -- IPv6 literals ([::1]) and user-info (user@host) are not supported
+  if null host || any (`elem` ("[]@" :: String)) host || port < 1 || port > 65535
+    then Nothing
+    else Just (secure, BSC.pack host, port)
 
 writeToS3 :: T.Text -> T.Text -> BSC.ByteString -> T.Text -> IO ()
 writeToS3 bucket filename content objectType = do

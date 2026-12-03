@@ -10,7 +10,7 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import qualified AWSEvent
 import GPGDecryption
     ( DecryptionRequest(..), DecryptionResponse(..), GpgKeySecret(..)
-    , handleDecrypt, parseGpgKeySecret )
+    , deprecatedRequestFields, handleDecrypt, parseGpgKeySecret )
 
 -- | An SQS event as delivered to Lambda (trimmed to the fields we read).
 sqsEvent :: BLC.ByteString
@@ -33,6 +33,9 @@ sqsEvent = BLC.pack $ unlines
   , "}]}"
   ]
 
+requestValue :: BLC.ByteString -> A.Value
+requestValue = maybe (error "test JSON does not parse") id . A.decode
+
 spec :: Spec
 spec = do
   describe "DecryptionRequest" $ do
@@ -48,6 +51,19 @@ spec = do
     it "rejects a message without output path" $
       (A.decode "{\"s3_input_path\": \"s3://in/a.pgp\"}" :: Maybe DecryptionRequest)
         `shouldBe` Nothing
+
+  describe "deprecatedRequestFields" $ do
+    it "is empty for a current message" $
+      deprecatedRequestFields (requestValue "{\"s3_input_path\": \"s3://in/a\", \"s3_output_path\": \"s3://out/a\"}")
+        `shouldBe` []
+
+    it "names the old fields a message still carries" $
+      deprecatedRequestFields (requestValue "{\"s3_input_path\": \"s3://in/a\", \"s3_gpg_key_path\": \"s3://k/key\", \
+                                            \\"passphrase\": \"old\", \"s3_output_path\": \"s3://out/a\"}")
+        `shouldBe` ["s3_gpg_key_path", "passphrase"]
+
+    it "is empty for a body that is not an object" $
+      deprecatedRequestFields (A.String "passphrase") `shouldBe` []
 
   describe "GpgKeySecret" $ do
     it "parses the secret string" $ do

@@ -31,7 +31,6 @@ common sharedconfig
     , amazonka-core
     , amazonka-s3
     , amazonka-secretsmanager
-    , fast-logger
     , filepath
     , bytestring
     , hal

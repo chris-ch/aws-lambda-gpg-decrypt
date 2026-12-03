@@ -30,6 +30,8 @@ Source code of the Lambda. For configuration, building, testing and deployment, 
   pinentry mode (see `setPassphraseCallback` in `src/GPGme/Ctx.hs`). No pinentry program is needed.
 - Each decryption uses a fresh temporary GnuPG home directory, so no key material stays on
   disk between invocations.
+- Log with `logMessage` (one flushed line on stderr). Never log message bodies or whole
+  events: producers on the old format still send a passphrase.
 - `GpgKeySecret` has a redacting `Show` instance. Keep it that way, and never log the
   secret's content.
 - `decryptGPG` returns errors as values; `processRecord` and `handleDecrypt` still report them

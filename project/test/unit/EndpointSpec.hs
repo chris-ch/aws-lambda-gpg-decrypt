@@ -21,3 +21,14 @@ spec = describe "parseEndpointUrl (AWS_ENDPOINT_URL)" $ do
     parseEndpointUrl "ftp://localhost" `shouldBe` Nothing
     parseEndpointUrl "http://:5000" `shouldBe` Nothing
     parseEndpointUrl "http://localhost:port" `shouldBe` Nothing
+
+  it "rejects ports outside 1..65535" $ do
+    parseEndpointUrl "http://localhost:0" `shouldBe` Nothing
+    parseEndpointUrl "http://localhost:-1" `shouldBe` Nothing
+    parseEndpointUrl "http://localhost:65536" `shouldBe` Nothing
+    parseEndpointUrl "http://localhost:18446744073709551617" `shouldBe` Nothing
+    parseEndpointUrl "http://localhost:65535" `shouldBe` Just (False, "localhost", 65535)
+
+  it "rejects IPv6 literals and user-info, which are not supported" $ do
+    parseEndpointUrl "http://[::1]:5000" `shouldBe` Nothing
+    parseEndpointUrl "http://user@localhost:5000" `shouldBe` Nothing

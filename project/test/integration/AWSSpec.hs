@@ -55,14 +55,14 @@ setup = do
 s3Path :: Fixture -> T.Text -> T.Text
 s3Path fixture key = "s3://" <> bucket fixture <> "/" <> key
 
--- | An SQS event with one message, as Lambda delivers it.
-sqsEvent :: DecryptionRequest -> A.Value
-sqsEvent request = A.object
+-- | An SQS event with one message (whose body is the given JSON), as Lambda delivers it.
+sqsEvent :: A.Value -> A.Value
+sqsEvent body = A.object
     [ "Records" A..=
         [ A.object
             [ "messageId" A..= ("1" :: T.Text)
             , "receiptHandle" A..= ("handle" :: T.Text)
-            , "body" A..= (TE.decodeUtf8 . BSL.toStrict . A.encode) request
+            , "body" A..= (TE.decodeUtf8 . BSL.toStrict . A.encode) body
             , "attributes" A..= A.object
                 [ "ApproximateReceiveCount" A..= ("1" :: T.Text)
                 , "SentTimestamp" A..= ("0" :: T.Text)
@@ -105,6 +105,18 @@ spec = beforeAll setup $ describe "AWS integration (emulator)" $ do
     it "handleDecrypt processes an SQS event end to end" $ \fixture -> do
         setEnv gpgKeySecretIdEnvVar (T.unpack $ secretId fixture)
         let request = DecryptionRequest (s3Path fixture encryptedKey) (s3Path fixture "decrypted/by-event.txt")
-        responses <- handleDecrypt (sqsEvent request)
+        responses <- handleDecrypt (sqsEvent $ A.toJSON request)
         responses `shouldBe` [DecryptionComplete ("decryption saved to " <> bucket fixture <> " as object decrypted/by-event.txt")]
         loadContentFromS3 (bucket fixture) "decrypted/by-event.txt" `shouldReturn` plaintext fixture
+
+    it "handleDecrypt still processes an old-format message, ignoring its key fields" $ \fixture -> do
+        setEnv gpgKeySecretIdEnvVar (T.unpack $ secretId fixture)
+        let body = A.object
+                [ "s3_input_path" A..= s3Path fixture encryptedKey
+                , "s3_gpg_key_path" A..= s3Path fixture "no/such/key"
+                , "passphrase" A..= ("wrong-and-ignored" :: T.Text)
+                , "s3_output_path" A..= s3Path fixture "decrypted/old-format.txt"
+                ]
+        responses <- handleDecrypt (sqsEvent body)
+        responses `shouldBe` [DecryptionComplete ("decryption saved to " <> bucket fixture <> " as object decrypted/old-format.txt")]
+        loadContentFromS3 (bucket fixture) "decrypted/old-format.txt" `shouldReturn` plaintext fixture

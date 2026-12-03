@@ -62,6 +62,10 @@ AWS Secrets Manager (see [Configuration](#configuration)).
 
 The function returns one `DecryptionComplete` entry per message.
 
+Message bodies are never logged, only message IDs and S3 paths. Messages in the old format
+(with `s3_gpg_key_path` / `passphrase`) are still processed, but those fields are ignored and a
+`WARNING` is logged with the message ID.
+
 ### Error handling
 
 Any failure stops the process: a malformed message, an invalid `s3://` path, a missing object
@@ -358,4 +362,5 @@ against Amazon Linux 2023 libraries.
 | `failed to import private key`                              | The key in the secret is not a valid ASCII-armored private key. |
 | `decryption failed`                                         | Wrong passphrase, or the object was not encrypted for this key. |
 | `No agent running` / `gpg-agent` errors                     | The image lacks `gpg-agent`: `Dockerfile.deploy` must keep the `gnupg2-full` swap. |
+| `WARNING message ... uses the old request format`          | A producer still sends `s3_gpg_key_path` / `passphrase`. They are ignored, but update the producer and rotate the passphrase. |
 | `unrecognized request`                                      | `s3_input_path` or `s3_output_path` is not of the form `s3://bucket/key`. |

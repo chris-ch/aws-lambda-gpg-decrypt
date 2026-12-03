@@ -24,7 +24,14 @@ args=(
     -v gpg-decrypt-cabal-state:"$home/.local/state/cabal":U
 )
 
-if [[ "$*" != *gpg-decrypt-unit* ]]; then
+# Start moto unless only the unit suite was asked for: any other selection (including the
+# default, all suites) may run the integration tests, which need the emulator.
+needs_moto=true
+if [[ "$*" == *gpg-decrypt-unit* && "$*" != *gpg-decrypt-integration* ]]; then
+    needs_moto=false
+fi
+
+if $needs_moto; then
     podman network exists "$network" || podman network create "$network" >/dev/null
     podman rm --force --ignore "$moto" >/dev/null
     podman run --detach --rm --name "$moto" --network "$network" "$MOTO_IMAGE" >/dev/null
@@ -43,7 +50,12 @@ podman run "${args[@]}" --entrypoint bash haskell-build-lambda -c '
     set -e
     export PATH="$PATH:$HOME/.ghcup/bin"
     if [ -n "${AWS_ENDPOINT_URL:-}" ]; then
-        for _ in $(seq 30); do curl -sf "$AWS_ENDPOINT_URL/moto-api/" >/dev/null && break; sleep 1; done
+        ready=false
+        for _ in $(seq 30); do
+            if curl -sf "$AWS_ENDPOINT_URL/moto-api/" >/dev/null; then ready=true; break; fi
+            sleep 1
+        done
+        $ready || { echo "moto did not start at $AWS_ENDPOINT_URL within 30s" >&2; exit 1; }
     fi
     cd ~/workspace
     [ -d ~/.cache/cabal/packages ] || cabal update
