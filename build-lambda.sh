@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compiles the Lambda in the build container and copies the executable to ./bootstrap,
-# ready for `podman build --file Dockerfile.deploy` (see README, "Building").
+# ready for `podman build --file Dockerfile.deploy` (see README, "Deploying").
 #
 #   ./build-lambda.sh            # build, then copy the executable to ./bootstrap
 #   ./build-lambda.sh --shell    # interactive shell in the build container instead
@@ -24,11 +24,16 @@ if [[ "${1:-}" == "--shell" ]]; then
     exec podman run -it "${args[@]}" haskell-build-lambda
 fi
 
-# project/build.sh prints the executable's path inside the container on its last line
+# The last line printed is the executable's path inside the container
 container_path=$(
-    podman run "${args[@]}" haskell-build-lambda -c \
-        'export PATH="$PATH:$HOME/.ghcup/bin"; "$HOME/workspace/build.sh"' \
-    | tee /dev/stderr | tail -n 1
+    podman run "${args[@]}" haskell-build-lambda -c '
+        set -e
+        export PATH="$PATH:$HOME/.ghcup/bin"
+        cd ~/workspace
+        [ -d ~/.cache/cabal/packages ] || cabal update
+        cabal build all >&2
+        cabal list-bin gpg-decrypt-app
+    ' | tail -n 1
 )
 cp "project/${container_path#"$home/workspace/"}" ./bootstrap
 echo "Copied to ./bootstrap"

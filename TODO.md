@@ -12,8 +12,8 @@
 
 > On hold: `amazonka` doesn't support the newer GHC yet. Revisit when a compatible release is out.
 
-- [ ] Move from GHC 9.6.6 to **9.14.1** (the LTS series): `Dockerfile.build` (`VERSION_GHC`),
-      README "Developing on the host", `project/README.md`.
+- [ ] Move from GHC 9.6.7 to **9.14.1** (the LTS series): `Dockerfile.build` (`VERSION_GHC`),
+      `project/README.md` ("Requirements").
 - [ ] Check that `amazonka`, `hal` and `bindings-gpgme` build with the newer `base`;
       fall back to 9.10.3 (ghcup's recommended version) if one of them blocks.
 - [ ] Rebuild the image and run both test suites.

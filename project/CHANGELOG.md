@@ -14,6 +14,7 @@
 - `AWS_ENDPOINT_URL` must use a host name or IPv4 address and a port in 1..65535.
 - `s3://` paths with an empty bucket or key (`s3://bucket/`, `s3:///key`) are now rejected.
 - `AWS_ENDPOINT_URL`, when set, redirects all AWS calls (used by the tests to target the moto emulator).
+- Built with GHC 9.6.7 (was 9.6.6).
 
 ### Removed
 
@@ -24,4 +25,4 @@
 
 - New unit test suite (`gpg-decrypt-unit`) that needs no AWS, with a throw-away test key.
 - Integration tests (`gpg-decrypt-integration`) now run against the moto AWS emulator instead of
-  a real AWS account. Run everything with `./test.sh`.
+  a real AWS account.

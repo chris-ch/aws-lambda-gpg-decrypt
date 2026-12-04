@@ -12,7 +12,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-MOTO_IMAGE="${MOTO_IMAGE:-docker.io/motoserver/moto:5.2.5}"
+# The same moto version as the dev container (compose.yaml)
+MOTO_IMAGE="${MOTO_IMAGE:-$(sed -n 's/^ *image: *\(.*motoserver\/moto:.*\)$/\1/p' compose.yaml)}"
+[[ -n "$MOTO_IMAGE" ]] || { echo "no moto image found in compose.yaml" >&2; exit 1; }
 network=gpg-decrypt-test
 moto=gpg-decrypt-moto
 home="/home/$(whoami)"

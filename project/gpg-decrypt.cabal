@@ -99,7 +99,7 @@ test-suite gpg-decrypt-unit
   build-depends:    hspec,
                     gpg-decrypt
 
--- Integration tests against a local AWS emulator (moto, started by ./test.sh);
+-- Integration tests against a local AWS emulator (such as moto);
 -- skipped unless AWS_ENDPOINT_URL is set.
 test-suite gpg-decrypt-integration
   import:           sharedconfig

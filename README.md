@@ -20,8 +20,10 @@ object with a private key kept in AWS Secrets Manager and writes the plaintext t
 - [Configuration](#configuration)
 - [Deploying](#deploying)
 - [Troubleshooting](#troubleshooting)
+- [Development](#development)
 
-Development (code layout, building, testing): [project/README.md](project/README.md).
+The Haskell source is in [`project/`](project); its [README](project/README.md) covers the code
+layout, the tests and building outside containers.
 
 ## How it works
 
@@ -243,3 +245,106 @@ aws lambda update-function-code --function-name gpg-decrypt --image-uri "$REPO:l
 | `No agent running` / `gpg-agent` errors                     | The image lacks `gpg-agent`: `Dockerfile.deploy` must keep the `gnupg2-full` swap. |
 | `WARNING message ... uses the old request format`          | A producer still sends `s3_gpg_key_path` / `passphrase`. They are ignored, but update the producer and rotate the passphrase. |
 | `unrecognized request`                                      | `s3_input_path` or `s3_output_path` is not of the form `s3://bucket/key`. |
+
+## Development
+
+### Repository layout
+
+| Path                     | Description |
+|--------------------------|-------------|
+| `project/`               | The Haskell package (see [its README](project/README.md)). |
+| `cabal.project`          | Lets you run `cabal` from the repository root. |
+| `Dockerfile.build`       | Build image: Amazon Linux 2023 with GHC, cabal and gpgme. |
+| `Dockerfile.deploy`      | Deployment image, around `./bootstrap`. |
+| `build-lambda.sh`        | Compiles the Lambda in the build container, to `./bootstrap`. |
+| `test.sh`                | Runs the tests in the build container, with an AWS emulator. |
+| `compose.yaml`           | VS Code dev container: the development container and moto. |
+| `.devcontainer/`         | VS Code dev container settings. |
+
+### Working in the build container
+
+Everything is built and tested in the `haskell-build-lambda` image, with **podman**. Build the
+image once (see [Deploying](#1-build-the-build-image-once)), then:
+
+```shell
+./build-lambda.sh            # compile, and copy the Lambda executable to ./bootstrap
+./build-lambda.sh --shell    # interactive shell in the build container
+```
+
+Both scripts mount `project/` in the container as `~/workspace`.
+
+- **Dependency cache.** Cabal's package cache and store are kept in two named podman volumes,
+  `gpg-decrypt-cabal-cache` and `gpg-decrypt-cabal-state`, shared by both scripts, so only the
+  first run compiles all dependencies. Remove them with `podman volume rm` to start from scratch.
+- **File ownership.** The containers run with `--userns=keep-id`: you are the same user inside
+  as on the host, so files the build or tests create stay owned by you.
+
+### Testing
+
+No AWS account is needed:
+
+```shell
+./test.sh                            # all test suites
+./test.sh gpg-decrypt-unit           # unit tests only
+./test.sh gpg-decrypt-integration    # AWS integration tests only
+```
+
+`test.sh` runs `cabal test` in the build container. Except for a unit-only run, it also
+starts [moto](https://github.com/getmoto/moto), an open-source AWS emulator, in a container on
+a private podman network, points `AWS_ENDPOINT_URL` at it, and removes it afterwards. The moto
+version is pinned in `compose.yaml`, shared with the dev container; override it with
+`MOTO_IMAGE=...`. What the suites check is
+described in [project/README.md](project/README.md#testing).
+
+### Running the handler locally in the build container
+
+To run `gpg-decrypt-local` (see [project/README.md](project/README.md#running-the-handler-locally))
+against a real AWS account, save the event as `project/event.json`. podman's user remapping
+stops the container from reading `~/.aws`, so the credentials are passed in as environment
+variables:
+
+```shell
+podman run --rm --userns=keep-id --user $(id -u):$(id -g) \
+    -v ./project:/home/$(whoami)/workspace \
+    -v gpg-decrypt-cabal-cache:/home/$(whoami)/.cache/cabal:U \
+    -v gpg-decrypt-cabal-state:/home/$(whoami)/.local/state/cabal:U \
+    --env-file <(aws configure export-credentials --format env-no-export) \
+    -e AWS_REGION="$(aws configure get region)" \
+    -e GPG_KEY_SECRET_ID=gpg-decrypt/private-key \
+    --entrypoint bash haskell-build-lambda \
+    -c 'export PATH="$PATH:$HOME/.ghcup/bin"; cd ~/workspace && cabal run gpg-decrypt-local -- event.json'
+```
+
+### VS Code dev container
+
+[`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) opens the repository in
+a container built from [`Dockerfile.build`](Dockerfile.build), with the Haskell extension
+(it installs the language server, HLS, with ghcup). [`compose.yaml`](compose.yaml) runs it next
+to [moto](https://github.com/getmoto/moto), so all the tests run in the dev container.
+
+1. Install the **Dev Containers** extension.
+2. Run **Dev Containers: Reopen in Container**.
+
+It runs on VS Code's default container engine, **Docker**. VS Code only lets you pick the engine
+in your user settings (`dev.containers.dockerPath`), for all projects at once, so this project
+doesn't depend on it. As a result, the dev container has its own image and its own cabal cache
+(Docker volumes `gpg-decrypt-devcontainer-cabal-*`), separate from the podman ones used by the
+scripts: the first time, it compiles all dependencies once.
+
+In the container's terminal, from the repository root:
+
+```shell
+cabal build all    # via cabal.project
+cabal test all     # unit and AWS integration tests
+```
+
+`AWS_ENDPOINT_URL` is set to moto for the whole container, with dummy credentials, so every AWS
+call made in it, including with the `aws` CLI, goes to moto and never to a real AWS account.
+Moto keeps its data in memory until the dev container stops.
+
+### Developing on the host
+
+You can also build directly on your machine, without any container: install the toolchain
+listed in [project/README.md](project/README.md#requirements), then run `cabal build all` from
+the repository root. The Lambda executable must still be built in the build container, because
+it has to link against Amazon Linux 2023 libraries.

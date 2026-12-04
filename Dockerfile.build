@@ -6,7 +6,9 @@ ARG UID=1000
 ARG GID=$UID
 
 ARG GHCUP_DWN_URL=https://downloads.haskell.org/~ghcup/x86_64-linux-ghcup
-ARG VERSION_GHC=9.6.6
+# GHCup's current HLS needs a GHC it supports: 9.6.6 only has HLS 2.9.0.1, which cannot
+# load the project with cabal 3.18. Check `ghcup list -t hls` before changing this.
+ARG VERSION_GHC=9.6.7
 ARG VERSION_CABAL=latest
 
 # Stack still needed unfortunately for HLS
