@@ -6,7 +6,9 @@ ARG UID=1000
 ARG GID=$UID
 
 ARG GHCUP_DWN_URL=https://downloads.haskell.org/~ghcup/x86_64-linux-ghcup
-ARG VERSION_GHC=9.6.6
+# GHCup's current HLS needs a GHC it supports: 9.6.6 only has HLS 2.9.0.1, which cannot
+# load the project with cabal 3.18. Check `ghcup list -t hls` before changing this.
+ARG VERSION_GHC=9.6.7
 ARG VERSION_CABAL=latest
 
 # Stack still needed unfortunately for HLS
@@ -45,11 +47,10 @@ RUN /usr/sbin/groupadd --gid ${GID} ${USER_NAME} \
     && chmod 0440 /etc/sudoers.d/${USER_NAME}
 
 # curl-minimal is too restrictive for data integration
-RUN  \
-    dnf install --assumeyes libssh libpsl libbrotli \
-    && dnf download curl libcurl \
-    && rpm -Uvh --nodeps --replacefiles "*curl*$( uname -i ).rpm" \
-    && dnf remove --assumeyes libcurl-minimal curl-minimal \
+# (swapping packages with dnf resolves dependencies; installing over them with `rpm --nodeps`
+# broke dnf itself once newer curl versions needed libnghttp3)
+RUN dnf swap --assumeyes libcurl-minimal libcurl-full \
+    && dnf swap --assumeyes curl-minimal curl-full \
     && dnf install --assumeyes libcurl-devel
 
 RUN wget https://github.com/ryanoasis/nerd-fonts/releases/download/v3.3.0/DejaVuSansMono.zip && \

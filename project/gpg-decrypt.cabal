@@ -28,20 +28,15 @@ common sharedconfig
     , bindings-gpgme
     , aeson
     , amazonka
+    , amazonka-core
     , amazonka-s3
-    , fast-logger
-    , email-validate
-    , data-default
+    , amazonka-secretsmanager
     , filepath
-    , transformers
-    , time
     , bytestring
     , hal
     , text
     , temporary
-    , directory
     , optparse-applicative
-    , generic-lens
     , conduit-extra
     , resourcet
     , lens
@@ -81,9 +76,7 @@ executable gpg-decrypt-app
   main-is:          Main.hs
   hs-source-dirs:   .
   default-language: GHC2021
-  build-depends:
-    , gpg-decrypt
-    , wai-handler-hal  >=0.4.0 && <0.5
+  build-depends:    gpg-decrypt
 
 executable gpg-decrypt-local
   import:           sharedconfig
@@ -92,13 +85,29 @@ executable gpg-decrypt-local
   default-language: GHC2021
   build-depends:    gpg-decrypt
 
-test-suite gpg-decrypt-test
+-- Unit tests: no AWS access needed.
+test-suite gpg-decrypt-unit
   import:           sharedconfig
   default-language: GHC2021
   type:             exitcode-stdio-1.0
   main-is:          Spec.hs
-  other-modules:    GPGDecryptSpec
-  hs-source-dirs:   test
+  other-modules:    DecryptionSpec
+                    EndpointSpec
+                    MessagesSpec
+                    S3UriSpec
+  hs-source-dirs:   test/unit
   build-depends:    hspec,
                     gpg-decrypt
 
+-- Integration tests against a local AWS emulator (such as moto);
+-- skipped unless AWS_ENDPOINT_URL is set.
+test-suite gpg-decrypt-integration
+  import:           sharedconfig
+  default-language: GHC2021
+  type:             exitcode-stdio-1.0
+  main-is:          Spec.hs
+  other-modules:    AWSSpec
+  hs-source-dirs:   test/integration
+  build-depends:    hspec,
+                    time,
+                    gpg-decrypt

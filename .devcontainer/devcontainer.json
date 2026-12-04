@@ -1,0 +1,35 @@
+// VS Code dev container (see README.md, "VS Code dev container").
+// Runs on VS Code's default container engine (Docker), with Docker Compose: ../compose.yaml
+// starts this container and moto, the AWS emulator the integration tests use. It builds its
+// own copy of the Dockerfile.build image, with its own dependency cache: the podman image and
+// volumes used by build-lambda.sh and test.sh are not visible to Docker.
+{
+    "name": "gpg-decrypt (Haskell)",
+    "dockerComposeFile": "../compose.yaml",
+    "service": "dev",
+    "workspaceFolder": "/workspaces/aws-lambda-gpg-decrypt",
+
+    // The image user is created with UID 1000; VS Code changes it to your own UID so that
+    // files you create in the workspace stay owned by you.
+    "containerUser": "${localEnv:USER}",
+    "remoteUser": "${localEnv:USER}",
+    "updateRemoteUserUID": true,
+    "remoteEnv": {
+        "PATH": "${containerEnv:PATH}:/home/${localEnv:USER}/.ghcup/bin"
+    },
+
+    // HOME, the AWS settings that point to moto, and the cabal volumes are in ../compose.yaml.
+
+    // New Docker volumes, and the parent directories Docker creates to mount them (~/.cache,
+    // ~/.local, ~/.local/state), belong to root: hand them to you, then fetch the package index.
+    "postCreateCommand": "sudo chown \"$(id -u):$(id -g)\" \"$HOME/.cache\" \"$HOME/.local\" \"$HOME/.local/state\" && sudo chown -R \"$(id -u):$(id -g)\" \"$HOME/.cache/cabal\" \"$HOME/.local/state/cabal\" && cabal update",
+
+    "customizations": {
+        "vscode": {
+            "extensions": ["haskell.haskell"],
+            "settings": {
+                "haskell.manageHLS": "GHCup"
+            }
+        }
+    }
+}

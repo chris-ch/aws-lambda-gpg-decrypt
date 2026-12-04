@@ -1,0 +1,37 @@
+# VS Code dev container (see README.md, "VS Code dev container"): the development container,
+# plus moto, a local AWS emulator for the integration tests.
+# test.sh reads the moto image below, so both run the same version.
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile.build
+      args:
+        USER_NAME: ${USER}
+    environment:
+      HOME: /home/${USER}
+      # Every AWS call goes to moto, so nothing in here can reach a real AWS account.
+      # Dummy credentials: moto accepts anything.
+      AWS_ENDPOINT_URL: http://moto:5000
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+    volumes:
+      - .:/workspaces/aws-lambda-gpg-decrypt:cached
+      # Cabal's package cache and store survive container rebuilds.
+      - cabal-cache:/home/${USER}/.cache/cabal
+      - cabal-state:/home/${USER}/.local/state/cabal
+    # Keep the container running; VS Code attaches to it. The base image's entrypoint is the
+    # Lambda runtime (/lambda-entrypoint.sh), which exits unless given a handler: replace it.
+    entrypoint: ["sleep", "infinity"]
+    depends_on:
+      - moto
+
+  moto:
+    image: docker.io/motoserver/moto:5.2.5
+
+volumes:
+  cabal-cache:
+    name: gpg-decrypt-devcontainer-cabal-cache
+  cabal-state:
+    name: gpg-decrypt-devcontainer-cabal-state
